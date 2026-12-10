@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Automated Apple HIG Contrast & Anti-AI-Slop Verification for localTunes.
-Implements the alpha-blend + sRGB linearization formula from dickwu/apple-design-skill.
+Automated Apple Liquid Glass & Anthropic Frontend Design Verification for localTunes.
+Checks WCAG 2.x >= 4.5:1 contrast across light/dark surfaces and enforces strict anti-slop rules.
 """
 
 from __future__ import annotations
@@ -43,24 +43,22 @@ def contrast_ratio(fg: tuple[int, int, int, float], bg: tuple[int, int, int]) ->
 
 def check_contrasts() -> bool:
     pairs = [
-        # Light mode
-        ("Light: --label on --bg-cell", (0, 0, 0, 1.0), (255, 255, 255)),
-        ("Light: --label on --bg-grouped", (0, 0, 0, 1.0), (242, 242, 247)),
-        ("Light: --label-2 on --bg-cell", (60, 60, 67, 0.75), (255, 255, 255)),
-        ("Light: --label-2 on --bg-grouped", (60, 60, 67, 0.75), (242, 242, 247)),
-        ("Light: --placeholder on --fill-2/#fff", (60, 60, 67, 0.76), (239, 239, 240)),
+        # Light mode (canvas #F5F5F7, glass panel 72% white over #F5F5F7 -> ~#FCFCFD)
+        ("Light: --ink on --canvas (#F5F5F7)", (10, 10, 12, 1.0), (245, 245, 247)),
+        ("Light: --ink-2 on glass panel (#FCFCFD)", (28, 28, 32, 0.74), (252, 252, 253)),
+        ("Light: --ink-2 on --canvas (#F5F5F7)", (28, 28, 32, 0.74), (245, 245, 247)),
+        ("Light: --placeholder on field (#FDFDFE)", (28, 28, 32, 0.68), (253, 253, 254)),
         ("Light: #FFFFFF on --accent-fill (#C9183B)", (255, 255, 255, 1.0), (201, 24, 59)),
-        ("Light: --accent-text (#B01231) on --bg-cell", (176, 18, 49, 1.0), (255, 255, 255)),
-        ("Light: --accent-text (#B01231) on --accent-tint/#fff", (176, 18, 49, 1.0), (249, 230, 233)),
-        # Dark mode
-        ("Dark: --label on --bg-cell (#1C1C1E)", (255, 255, 255, 1.0), (28, 28, 30)),
-        ("Dark: --label on --bg-grouped (#000000)", (255, 255, 255, 1.0), (0, 0, 0)),
-        ("Dark: --label-2 on --bg-cell (#1C1C1E)", (235, 235, 245, 0.72), (28, 28, 30)),
-        ("Dark: --label-2 on --bg-grouped (#000000)", (235, 235, 245, 0.72), (0, 0, 0)),
-        ("Dark: --placeholder on --fill-2/#1C1C1E", (235, 235, 245, 0.68), (40, 40, 44)),
+        ("Light: --accent-text (#AB1130) on --canvas", (171, 17, 48, 1.0), (245, 245, 247)),
+        ("Light: --accent-text (#AB1130) on --accent-tint", (171, 17, 48, 1.0), (241, 224, 229)),
+        # Dark mode (canvas #08080A, glass panel 74% #1A1A1E over #08080A -> ~#161619)
+        ("Dark: --ink on --canvas (#08080A)", (247, 247, 250, 1.0), (8, 8, 10)),
+        ("Dark: --ink-2 on glass panel (#161619)", (235, 235, 245, 0.74), (22, 22, 25)),
+        ("Dark: --ink-2 on --canvas (#08080A)", (235, 235, 245, 0.74), (8, 8, 10)),
+        ("Dark: --placeholder on field (#1C1C20)", (235, 235, 245, 0.68), (28, 28, 32)),
         ("Dark: #FFFFFF on --accent-fill (#C9183B)", (255, 255, 255, 1.0), (201, 24, 59)),
-        ("Dark: --accent-text (#FF708C) on --bg-cell (#1C1C1E)", (255, 112, 140, 1.0), (28, 28, 30)),
-        ("Dark: --accent-text (#FF708C) on --accent-tint/#1C1C1E", (255, 112, 140, 1.0), (64, 32, 40)),
+        ("Dark: --accent-text (#FF708C) on glass (#161619)", (255, 112, 140, 1.0), (22, 22, 25)),
+        ("Dark: --accent-text (#FF708C) on --accent-tint", (255, 112, 140, 1.0), (48, 24, 32)),
     ]
 
     all_ok = True
@@ -84,11 +82,15 @@ def check_anti_slop() -> bool:
         ("Banned font Inter", r"\bInter\b"),
         ("Banned font Roboto", r"\bRoboto\b"),
         ("Banned font Fraunces", r"\bFraunces\b"),
-        ("CSS gradient", r"linear-gradient|radial-gradient"),
+        ("CSS linear/radial gradient", r"linear-gradient|radial-gradient"),
         ("AI-slop badge", r"AI-Powered|BETA"),
+        ("Uppercase text-transform", r"text-transform:\s*uppercase"),
+        ("Default browser <select>", r"<select\b"),
+        ("Default browser <audio controls>", r"<audio[^>]*controls"),
+        ("Middle-dot slop chain", r"·"),
     ]
     ok = True
-    print("\n=== Anti-AI-Slop & HIG Token Check ===")
+    print("\n=== Anti-AI-Slop & Liquid Glass Verification ===")
     for name, pattern in forbidden:
         if re.search(pattern, combined, re.IGNORECASE):
             print(f"  [FAIL] Found {name}")

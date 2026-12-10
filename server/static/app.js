@@ -3,7 +3,7 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // Health & IPA byte-size hydration
+  // Hydrate engine status & live IPA byte size
   fetch("/api/health")
     .then((r) => r.json())
     .then((info) => {
@@ -16,9 +16,7 @@
       const sizeEl = $("ipaSizeLabel");
       if (sizeEl && info.ipaAvailable && info.ipaSizeBytes > 0) {
         const mb = (info.ipaSizeBytes / (1024 * 1024)).toFixed(1);
-        sizeEl.textContent = `(${mb} MB)`;
-      } else if (sizeEl && !info.ipaAvailable) {
-        sizeEl.textContent = "(Building…)";
+        sizeEl.textContent = `${mb} MB`;
       }
     })
     .catch(() => {
@@ -26,46 +24,127 @@
       if (status) status.textContent = "Offline";
     });
 
-  // Segmented tabs
+  // Animated Liquid Glass segmented tab switcher
   const tabs = document.querySelectorAll('[role="tab"]');
   const panels = document.querySelectorAll('[role="tabpanel"]');
+  const tabThumb = $("tabThumb");
+
   tabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       const target = tab.dataset.panel;
+      const idx = Number(tab.dataset.index || "0");
       tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
       panels.forEach((p) => {
         p.hidden = p.id !== `panel-${target}`;
       });
+      if (tabThumb) {
+        tabThumb.style.transform = `translateX(${idx * 100}%)`;
+      }
     });
   });
 
-  // Copy Bridge Command
-  const copyBtn = $("copyBridgeBtn");
-  if (copyBtn) {
-    copyBtn.addEventListener("click", async () => {
-      const text = $("bridgeCmd")?.textContent || "";
-      try {
-        await navigator.clipboard.writeText(text);
-        copyBtn.textContent = "Copied";
-        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
-      } catch {
-        copyBtn.textContent = "Select";
+  // Custom radio bitrate pills
+  document.querySelectorAll(".pill-choice").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.dataset.target;
+      const val = btn.dataset.val;
+      const hidden = $(targetId);
+      if (hidden) hidden.value = val;
+      const group = btn.closest('[role="radiogroup"]');
+      if (group) {
+        group.querySelectorAll(".pill-choice").forEach((b) => {
+          b.setAttribute("aria-checked", String(b === btn));
+        });
+      }
+    });
+  });
+
+  // Floating Liquid Glass Now-Playing Mini-Player
+  const dock = $("playerDock");
+  const audio = $("hiddenAudio");
+  const playBtn = $("playerPlayBtn");
+  const playIcon = $("playIcon");
+  const pauseIcon = $("pauseIcon");
+  const scrub = $("playerScrub");
+  const timeEl = $("playerTime");
+  const titleEl = $("playerTitle");
+  const saveLink = $("playerSaveLink");
+  let activeBlobURL = null;
+
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function syncPlayState() {
+    const playing = !audio.paused;
+    playIcon.hidden = playing;
+    pauseIcon.hidden = !playing;
+    playBtn.setAttribute("aria-label", playing ? "Pause preview" : "Play preview");
+  }
+
+  function loadTrackInDock(blob, filename) {
+    if (activeBlobURL) URL.revokeObjectURL(activeBlobURL);
+    activeBlobURL = URL.createObjectURL(blob);
+    audio.src = activeBlobURL;
+    titleEl.textContent = filename;
+    saveLink.href = activeBlobURL;
+    saveLink.download = filename;
+    scrub.value = "0";
+    timeEl.textContent = "0:00 / 0:00";
+    dock.hidden = false;
+    syncPlayState();
+  }
+
+  if (playBtn) {
+    playBtn.addEventListener("click", () => {
+      if (audio.paused) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+      syncPlayState();
+    });
+  }
+
+  if (audio) {
+    audio.addEventListener("loadedmetadata", () => {
+      timeEl.textContent = `0:00 / ${fmtTime(audio.duration)}`;
+    });
+    audio.addEventListener("timeupdate", () => {
+      if (audio.duration > 0) {
+        scrub.value = String((audio.currentTime / audio.duration) * 100);
+        timeEl.textContent = `${fmtTime(audio.currentTime)} / ${fmtTime(audio.duration)}`;
+      }
+    });
+    audio.addEventListener("play", syncPlayState);
+    audio.addEventListener("pause", syncPlayState);
+    audio.addEventListener("ended", syncPlayState);
+  }
+
+  if (scrub) {
+    scrub.addEventListener("input", () => {
+      if (audio.duration > 0) {
+        audio.currentTime = (Number(scrub.value) / 100) * audio.duration;
       }
     });
   }
 
-  // Media -> MP3 Converter
+  // Convert local audio/video -> MP3
   const mediaInput = $("mediaFile");
-  const dropzone = document.querySelector(".dropzone");
+  const dropzone = $("dropzone");
+  const disc = $("platterDisc");
   const convForm = $("convertForm");
-  let convBlobURL = null;
 
   if (mediaInput) {
     mediaInput.addEventListener("change", () => {
       const f = mediaInput.files && mediaInput.files[0];
       if (!f) return;
       $("dropTitle").textContent = f.name;
-      $("dropSub").textContent = `${(f.size / (1024 * 1024)).toFixed(2)} MB ready`;
+      $("dropSub").textContent = `${(f.size / (1024 * 1024)).toFixed(2)} MB selected`;
+      disc?.classList.add("is-spinning");
       if (!$("convTitle").value) {
         $("convTitle").value = f.name.replace(/\.[^.]+$/, "");
       }
@@ -76,11 +155,11 @@
     ["dragenter", "dragover"].forEach((ev) =>
       dropzone.addEventListener(ev, (e) => {
         e.preventDefault();
-        dropzone.classList.add("dropzone--active");
+        dropzone.classList.add("platter-drop--active");
       })
     );
     ["dragleave", "drop"].forEach((ev) =>
-      dropzone.addEventListener(ev, () => dropzone.classList.remove("dropzone--active"))
+      dropzone.addEventListener(ev, () => dropzone.classList.remove("platter-drop--active"))
     );
   }
 
@@ -103,21 +182,11 @@
           throw new Error(err.detail || "Conversion failed");
         }
         const blob = await res.blob();
-        if (convBlobURL) URL.revokeObjectURL(convBlobURL);
-        convBlobURL = URL.createObjectURL(blob);
-
         const title = $("convTitle").value || f.name.replace(/\.[^.]+$/, "");
         const artist = $("convArtist").value || "Unknown Artist";
         const fname = `${artist} - ${title}.mp3`;
-
-        $("convOutName").textContent = fname;
-        $("convOutMeta").textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB · ID3v2.3`;
-        const dl = $("convDownloadLink");
-        dl.href = convBlobURL;
-        dl.download = fname;
-        $("convAudioPreview").src = convBlobURL;
-        $("convertResult").hidden = false;
-        fb.textContent = "Ready.";
+        loadTrackInDock(blob, fname);
+        fb.textContent = `Ready (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
       } catch (err) {
         fb.textContent = err.message;
       } finally {
@@ -128,7 +197,6 @@
 
   // yt-dlp Mobile Search & Extraction
   const ytForm = $("ytForm");
-  let ytBlobURL = null;
 
   function looksLikeURL(s) {
     return /^https?:\/\//i.test(s) || /youtu\.be|youtube\.com/i.test(s);
@@ -138,7 +206,7 @@
     const fb = $("ytFeedback");
     const btn = $("ytGoBtn");
     btn.disabled = true;
-    fb.textContent = "Extracting MP3 via yt-dlp & FFmpeg…";
+    fb.textContent = "Extracting MP3…";
 
     try {
       const res = await fetch("/api/yt/mp3", {
@@ -148,7 +216,7 @@
           queryOrUrl,
           title,
           artist,
-          quality: $("ytQuality").value,
+          quality: $("ytQualityValue").value,
         }),
       });
       if (!res.ok) {
@@ -156,21 +224,11 @@
         throw new Error(err.detail || "Extraction failed");
       }
       const blob = await res.blob();
-      if (ytBlobURL) URL.revokeObjectURL(ytBlobURL);
-      ytBlobURL = URL.createObjectURL(blob);
-
       const t = decodeURIComponent(res.headers.get("X-Track-Title") || title || "YouTube Audio");
       const a = decodeURIComponent(res.headers.get("X-Track-Artist") || artist || "YouTube");
       const fname = `${a} - ${t}.mp3`;
-
-      $("ytOutTitle").textContent = fname;
-      $("ytOutMeta").textContent = `${(blob.size / (1024 * 1024)).toFixed(2)} MB · ID3v2.3`;
-      const dl = $("ytDownloadLink");
-      dl.href = ytBlobURL;
-      dl.download = fname;
-      $("ytAudioPreview").src = ytBlobURL;
-      $("ytResultBox").hidden = false;
-      fb.textContent = "MP3 ready.";
+      loadTrackInDock(blob, fname);
+      fb.textContent = `Ready (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
     } catch (err) {
       fb.textContent = err.message;
     } finally {
@@ -205,10 +263,10 @@
         const data = await res.json();
         const items = data.items || [];
         if (!items.length) {
-          fb.textContent = "No videos found for that query.";
+          fb.textContent = "No videos found for that query";
           return;
         }
-        fb.textContent = `${items.length} results — select any track to convert to MP3.`;
+        fb.textContent = `${items.length} matches`;
 
         items.forEach((item) => {
           const row = document.createElement("div");
@@ -221,18 +279,18 @@
 
           const info = document.createElement("div");
           info.className = "yt-row__info";
-          const titleEl = document.createElement("p");
-          titleEl.className = "yt-row__title";
-          titleEl.textContent = item.title;
-          const metaEl = document.createElement("p");
-          metaEl.className = "yt-row__meta";
-          metaEl.textContent = `${item.channel}${item.duration ? " · " + item.duration : ""}`;
-          info.append(titleEl, metaEl);
+          const titleNode = document.createElement("p");
+          titleNode.className = "yt-row__title";
+          titleNode.textContent = item.title;
+          const metaNode = document.createElement("p");
+          metaNode.className = "yt-row__meta";
+          metaNode.textContent = item.duration ? `${item.channel} (${item.duration})` : item.channel;
+          info.append(titleNode, metaNode);
 
           const dlBtn = document.createElement("button");
           dlBtn.type = "button";
-          dlBtn.className = "btn btn--primary btn--sm";
-          dlBtn.textContent = "MP3";
+          dlBtn.className = "btn btn--prominent btn--sm";
+          dlBtn.textContent = "Get MP3";
           dlBtn.setAttribute("aria-label", `Convert ${item.title} to MP3`);
           dlBtn.addEventListener("click", () => extractYouTubeMP3(item.url, item.title, item.channel));
 

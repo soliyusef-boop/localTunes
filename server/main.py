@@ -35,7 +35,7 @@ ALLOWED_QUALITY = {
     "192k": ["-b:a", "192k"],
 }
 
-app = FastAPI(title="localTunes Studio & yt-dlp API", version="1.0.0")
+app = FastAPI(title="localTunes Studio & yt-dlp API", version="1.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -176,7 +176,7 @@ def health() -> Dict[str, Any]:
     ipa_size = IPA_PATH.stat().st_size if ipa_exists else 0
     return {
         "status": "ok",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "ffmpeg": ffmpeg_ok,
         "ytdlp": getattr(yt_dlp.version, "__version__", "unknown"),
         "ipaAvailable": ipa_exists,
@@ -228,9 +228,9 @@ def altstore_source() -> JSONResponse:
                 "category": "utilities",
                 "versions": [
                     {
-                        "version": "1.0.0",
+                        "version": "1.1.0",
                         "date": "2026-12-10",
-                        "localizedDescription": "Initial release with LAME 3.100.3, Share Sheet extension, ID3v2.3 artwork editor, and Apple Music Wi-Fi bridge.",
+                        "localizedDescription": "Standalone LocalDevVPN + pairing plist Apple Music sync (rustunes ATC engine), Liquid Glass UI, LAME 3.100.3, Share Sheet extension, and yt-dlp Mobile.",
                         "downloadURL": "https://localtunes.soliman.cfd/download/LocalTunes.ipa",
                         "size": ipa_size,
                         "minOSVersion": "16.0",

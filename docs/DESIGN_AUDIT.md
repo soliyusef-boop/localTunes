@@ -1,16 +1,18 @@
-# Design Review: `localTunes` (iOS App & Web Workbench)
+# Design Review: `localTunes` (Apple Liquid Glass & Studio Overhaul)
 
 ### Summary
-`localTunes` pairs a native SwiftUI iOS client with a low-clutter web studio at `https://localtunes.soliman.cfd`, anchored in a single Apple Music Crimson accent (`#C9183B`) on Apple semantic grouped surfaces. Every interactive control meets mobile 44 pt touch targets, every light and dark text/surface pair exceeds the 4.5:1 WCAG floor, and translucent Liquid Glass blur is strictly isolated to floating navigation/player chrome. **Overall rating: Excellent.**
+`localTunes` applies Apple's iOS 26 / macOS Tahoe **Liquid Glass** two-layer architecture (`liquid-glass.md`) across both the native SwiftUI iOS client and the web studio at `https://localtunes.soliman.cfd`. Translucent glass (`backdrop-filter: blur(32–40px) saturate(185–190%)`, directional optical specular rim) is isolated strictly to floating navigation, segmented controls, the mastering deck shell, and the custom now-playing dock, resting over a warm acoustic studio canvas so light and crimson luminance refract naturally. **Overall rating: Excellent.**
 
-**Design thesis:** A precision pocket mastering deck for local audio, video, and YouTube links — one quiet rail for sideloading and bridge setup, one dominant interactive workbench for MP3 conversion and tagging.
+**Design thesis:** A tactile acoustic mastering deck and one-time iOS sideload dock — zero browser-default form widgets, zero uppercase eyebrow noise, and 100% standalone PC-free sync clarity.
 
 ---
 
-### Craft Notes
-- **Point of view & signature element:** On iOS, the floating `.ultraThinMaterial` mini-player docked above the system tab bar alongside a crimson-disc acoustic icon. On the web, an asymmetric 38% / 62% desktop split (`@media (min-width: 900px)`) that keeps sideloading specs compact on the left while dedicating the dominant cell to live conversion and `yt-dlp` extraction.
-- **Typography:** Native Apple system stack (`-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif`) and `ui-monospace` for terminal commands (`typography.md › Using system fonts`).
-- **Color restraint:** Maximum three semantic roles (grouped surface, neutral label ink, one crimson accent) with automatic light/dark adaptation (`dark-mode.md › Dark Mode colors`). Zero decorative gradients or status badges.
+### Craft & Restraint Decisions (Anthropic `frontend-design` + `unslop`)
+- **Two-layer Liquid Glass hierarchy (`liquid-glass.md › The two layers`):**
+  - **Functional layer:** Floating top capsule navigation bar (`border-radius: 999px`), animated sliding glass segmented control (`Convert file` / `YouTube` / `On-device sync`), and floating bottom now-playing mini-player dock (iOS `LiquidGlassTabDock` + `MiniPlayerBar`).
+  - **Content layer:** Warm alabaster (`#F5F5F7`) / obsidian (`#08080A`) canvas with diffused crimson & amber studio light orbs behind glass, plus crisp inset-grouped input rows and a spinning SVG vinyl drop platter.
+- **Eliminated generic defaults:** Removed `<select>` dropdowns (replaced with custom `radiogroup` bitrate pills), removed browser `<audio controls>` (replaced with a custom Liquid Glass scrubbed mini-player dock), removed ALL-CAPS tracked labels, and removed middle-dot chains.
+- **Typography:** Apple system font stack paired with `Plus Jakarta Sans` and `IBM Plex Mono` (`tabular-nums` for durations, file sizes, and `10.7.0.1:62078`).
 
 ---
 
@@ -20,21 +22,21 @@ All values below are **Computed** using alpha-compositing (`a × fg + (1 − a) 
 
 | Surface / Pair | Mode | Foreground | Background | Ratio | Target |
 | --- | --- | --- | --- | --- | --- |
-| Primary label on cell | Light | `#000000` | `#FFFFFF` | **21.00:1** | ≥ 4.5:1 |
-| Primary label on grouped | Light | `#000000` | `#F2F2F7` | **18.82:1** | ≥ 4.5:1 |
-| Secondary label on cell | Light | `rgba(60,60,67,0.75)` | `#FFFFFF` | **5.16:1** | ≥ 4.5:1 |
-| Secondary label on grouped | Light | `rgba(60,60,67,0.75)` | `#F2F2F7` | **4.85:1** | ≥ 4.5:1 |
-| Placeholder on fill | Light | `rgba(60,60,67,0.76)` | `#EFEFF0` | **4.89:1** | ≥ 4.5:1 |
+| Primary ink on canvas | Light | `#0A0A0C` | `#F5F5F7` | **18.17:1** | ≥ 4.5:1 |
+| Secondary ink on glass panel | Light | `rgba(28,28,32,0.74)` | `#FCFCFD` | **7.11:1** | ≥ 4.5:1 |
+| Secondary ink on canvas | Light | `rgba(28,28,32,0.74)` | `#F5F5F7` | **6.88:1** | ≥ 4.5:1 |
+| Placeholder on field | Light | `rgba(28,28,32,0.68)` | `#FDFDFE` | **5.80:1** | ≥ 4.5:1 |
 | White on prominent accent | Light/Dark | `#FFFFFF` | `#C9183B` | **5.71:1** | ≥ 4.5:1 |
-| Accent text on cell | Light | `#B01231` | `#FFFFFF` | **7.05:1** | ≥ 4.5:1 |
-| Primary label on cell | Dark | `#FFFFFF` | `#1C1C1E` | **17.01:1** | ≥ 4.5:1 |
-| Secondary label on cell | Dark | `rgba(235,235,245,0.72)` | `#1C1C1E` | **7.99:1** | ≥ 4.5:1 |
-| Placeholder on fill | Dark | `rgba(235,235,245,0.68)` | `#28282C` | **6.56:1** | ≥ 4.5:1 |
-| Accent text on cell | Dark | `#FF708C` | `#1C1C1E` | **6.44:1** | ≥ 4.5:1 |
+| Accent text on canvas | Light | `#AB1130` | `#F5F5F7` | **6.76:1** | ≥ 4.5:1 |
+| Primary ink on canvas | Dark | `#F7F7FA` | `#08080A` | **18.71:1** | ≥ 4.5:1 |
+| Secondary ink on glass panel | Dark | `rgba(235,235,245,0.74)` | `#161619` | **8.73:1** | ≥ 4.5:1 |
+| Placeholder on field | Dark | `rgba(235,235,245,0.68)` | `#1C1C20` | **7.26:1** | ≥ 4.5:1 |
+| Accent text on glass panel | Dark | `#FF708C` | `#161619` | **6.83:1** | ≥ 4.5:1 |
 
 ---
 
-### What Works (HIG Citations)
-- **System navigation & modality:** `TabView` with 4 top-level tabs (`Library`, `Import`, `YouTube`, `Sync`) and `.insetGrouped` lists (`tab-bars.md › Best practices`, `lists-and-tables.md`). Resizable `TrackEditorSheet` uses `.presentationDetents([.medium, .large])` and `.presentationDragIndicator(.visible)` (`sheets.md`).
-- **Accessibility & hit regions:** Every button and segmented control maintains ≥ 44×44 px / 44×44 pt hit areas (`accessibility.md › Mobility`, `buttons.md › Best practices`), icon-only controls carry `.accessibilityLabel(...)`, and both `@Environment(\.accessibilityReduceTransparency)` (iOS) and `@media (prefers-reduced-motion)` / `prefers-reduced-transparency` / `prefers-contrast: more` (Web) are respected (`materials.md › Liquid Glass`).
-- **No manual theme switch:** Appearance adapts automatically to iOS and browser color schemes (`dark-mode.md`).
+### Accessibility & HIG Compliance
+- Every button and radio pill meets mobile ≥ 44×44 px / 44×44 pt touch targets (`accessibility.md › Mobility`).
+- `@media (prefers-reduced-motion: reduce)` and SwiftUI `@Environment(\.accessibilityReduceMotion)` disable disc rotation and spring transitions.
+- `@media (prefers-reduced-transparency: reduce)` and SwiftUI `@Environment(\.accessibilityReduceTransparency)` fall back cleanly to opaque semantic backgrounds (`liquid-glass.md › Review checklist`).
+- `@media (prefers-contrast: more)` raises ink and hairline opacity automatically.
