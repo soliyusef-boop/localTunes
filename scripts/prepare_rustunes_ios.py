@@ -164,11 +164,38 @@ def patch_artwork_rs() -> None:
     art_path.write_text(txt, encoding="utf-8")
 
 
+def patch_custody_rs() -> None:
+    custody_path = (
+        BUILD_DIR
+        / "crates"
+        / "music-protocol"
+        / "src"
+        / "catalogue"
+        / "sqlite"
+        / "tables"
+        / "custody.rs"
+    )
+    txt = custody_path.read_text(encoding="utf-8")
+    old = "*libc::__errno_location() = 0;"
+    new = """#[cfg(target_vendor = "apple")]
+                {
+                    *libc::__error() = 0;
+                }
+                #[cfg(not(target_vendor = "apple"))]
+                {
+                    *libc::__errno_location() = 0;
+                }"""
+    if old in txt:
+        txt = txt.replace(old, new, 1)
+        custody_path.write_text(txt, encoding="utf-8")
+
+
 def main() -> None:
     clone_rustunes()
     patch_workspace_cargo()
     patch_device_rs()
     patch_artwork_rs()
+    patch_custody_rs()
     print("Prepared rustunes-ios-ffi workspace at", BUILD_DIR)
 
 
