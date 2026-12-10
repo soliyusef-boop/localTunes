@@ -1,0 +1,16 @@
+[package]
+name = "rustunes-ios-ffi"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "rustunes_bridge"
+crate-type = ["staticlib"]
+
+[dependencies]
+rustunes = { path = "../rustunes" }
+anyhow.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

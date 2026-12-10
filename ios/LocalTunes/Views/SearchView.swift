@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var store: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var syncService: iTunesSyncService
     @EnvironmentObject private var coordinator: IngestCoordinator
 
@@ -65,7 +66,7 @@ struct SearchView: View {
                 } header: {
                     Text("yt-dlp Mobile")
                 } footer: {
-                    Text("Paste any YouTube / Shorts link to pull MP3 immediately, or type keywords to browse matches.")
+                    Text("Resolves streams directly on your iPhone first and encodes tagged MP3s on-device via LAME 3.100.3.")
                 }
 
                 if downloadingID != nil {
@@ -106,8 +107,8 @@ struct SearchView: View {
                                     Text(item.title)
                                         .font(.subheadline.weight(.medium))
                                         .lineLimit(2)
-                                    Text("\(item.channel) · \(item.durationText)")
-                                        .font(.caption)
+                                    Text("\(item.channel)\(item.durationText.isEmpty ? "" : " · \(item.durationText)")")
+                                        .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -142,8 +143,14 @@ struct SearchView: View {
                         }
                     }
                 }
+
+                Color.clear
+                    .frame(height: player.currentTrack == nil ? 86 : 152)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .navigationTitle("yt-dlp Mobile")
             .onAppear {
                 quality = store.syncConfig.defaultQuality
@@ -257,7 +264,7 @@ struct SearchView: View {
             )
             store.addTrack(track)
             if store.syncConfig.autoSyncOnImport {
-                try? await syncService.pushTrackToBridge(track: track, store: store)
+                _ = try? await syncService.syncStagingToAppleMusic(store: store)
             }
             successMessage = "Saved \"\(track.title)\" to Library."
         } catch {

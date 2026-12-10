@@ -1,7 +1,9 @@
 __pycache__/
 *.pyc
 .DS_Store
+build/
 ios/build/
+ios/RustunesBridge/lib/
 ios/*.xcodeproj/
 server/__pycache__/
 dist/*-signed.ipa

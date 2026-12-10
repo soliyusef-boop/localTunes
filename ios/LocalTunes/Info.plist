@@ -34,6 +34,16 @@
 				<string>com.apple.quicktime-movie</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Apple Pairing Record</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.property-list</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -46,7 +56,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -61,7 +71,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -74,7 +84,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>localTunes discovers and pushes converted MP3s to your Mac or PC Apple Music bridge and local loopback sync services.</string>
+	<string>localTunes connects over LocalDevVPN (10.7.0.1) to lockdownd and com.apple.atc on your iPhone to add MP3s directly to Apple Music.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Select videos from Photos to extract audio and convert to MP3, or pick custom album artwork.</string>
 	<key>UIApplicationSceneManifest</key>

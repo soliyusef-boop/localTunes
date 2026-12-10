@@ -144,13 +144,13 @@ public struct SharedIngestJob: Identifiable, Codable, Equatable {
 }
 
 public struct SyncBridgeConfig: Codable, Equatable {
-    public var bridgeURL: String
+    public var loopbackIP: String
     public var backendURL: String
     public var defaultQuality: MP3QualityPreset
     public var autoSyncOnImport: Bool
 
     public static let `default` = SyncBridgeConfig(
-        bridgeURL: "http://192.168.1.100:8765",
+        loopbackIP: "10.7.0.1",
         backendURL: "https://localtunes.soliman.cfd",
         defaultQuality: .vbrV0,
         autoSyncOnImport: false

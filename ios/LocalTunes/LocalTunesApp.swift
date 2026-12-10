@@ -60,8 +60,17 @@ final class IngestCoordinator: ObservableObject {
             return
         }
 
-        // Handle "Open in localTunes" directly from system Share Sheet or Files app
         if url.isFileURL {
+            if url.pathExtension.lowercased() == "plist" || url.pathExtension.lowercased() == "mobiledevicepairing" {
+                selectedTab = 3
+                do {
+                    try syncService.importPairingRecord(from: url)
+                    shareNotice = "Imported device pairing record."
+                } catch {
+                    shareNotice = error.localizedDescription
+                }
+                return
+            }
             selectedTab = 1
             await importLocalMediaFile(url: url, sourceKind: .shareSheet, store: store, syncService: syncService)
         }
@@ -80,11 +89,11 @@ final class IngestCoordinator: ObservableObject {
                 pendingSearchOrURL = job.payload
                 pendingAutoDownloadURL = job.payload
                 selectedTab = 2
-                shareNotice = "Loaded shared link in yt-dlp Mobile."
+                shareNotice = "Loaded link in yt-dlp Mobile."
             case .searchKeywords:
                 pendingSearchOrURL = job.payload
                 selectedTab = 2
-                shareNotice = "Loaded search keywords from Share Sheet."
+                shareNotice = "Loaded search keywords."
             case .stagedFile:
                 let name = job.fileName ?? "SharedMedia.mov"
                 if let localURL = SharedQueue.consumeStagedFile(token: job.payload, suggestedName: name) {
@@ -152,7 +161,7 @@ final class IngestCoordinator: ObservableObject {
             shareNotice = "Added \"\(track.title)\" as MP3."
 
             if store.syncConfig.autoSyncOnImport {
-                try? await syncService.pushTrackToBridge(track: track, store: store)
+                _ = try? await syncService.syncStagingToAppleMusic(store: store)
             }
         } catch {
             shareNotice = error.localizedDescription

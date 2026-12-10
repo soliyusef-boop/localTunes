@@ -5,18 +5,22 @@ public struct PairingRecordSummary: Codable, Equatable {
     public var udid: String
     public var wifiMACAddress: String
     public var hasCertificates: Bool
+    public var fileName: String
     public var importedAt: Date
 }
 
 public enum SyncError: LocalizedError {
-    case invalidBridgeURL
-    case bridgeError(String)
+    case missingPairingRecord
+    case tunnelInactive
+    case syncFailed(String)
 
     public var errorDescription: String? {
         switch self {
-        case .invalidBridgeURL:
-            return "Enter a valid Wi-Fi Bridge URL (e.g. http://192.168.1.50:8765)."
-        case .bridgeError(let msg):
+        case .missingPairingRecord:
+            return "Import your device pairing .plist file in the Sync tab first."
+        case .tunnelInactive:
+            return "LocalDevVPN is not active on 10.7.0.1:62078. Turn on LocalDevVPN (or StosVPN) and try again."
+        case .syncFailed(let msg):
             return msg
         }
     }
@@ -24,100 +28,39 @@ public enum SyncError: LocalizedError {
 
 @MainActor
 public final class iTunesSyncService: ObservableObject {
-    @Published public var isBridgeReachable = false
-    @Published public var bridgeStatusText = "Not tested"
     @Published public var isSyncing = false
-    @Published public var syncProgress: Double = 0
-    @Published public var loopbackStatusText = "Not probed"
+    @Published public var syncStatusDetail = ""
     @Published public var loopbackReachable = false
+    @Published public var loopbackStatusText = "Tap Test Connection after enabling LocalDevVPN"
+    @Published public var deviceSummaryText = ""
     @Published public var pairingSummary: PairingRecordSummary?
 
+    private let pairingDir: URL
+    private let stateDir: URL
     private let pairingMetaURL: URL
 
     public init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        self.pairingDir = docs.appendingPathComponent("PairingRecords", isDirectory: true)
+        self.stateDir = docs.appendingPathComponent("RustunesState", isDirectory: true)
         self.pairingMetaURL = docs.appendingPathComponent("pairing_summary.json")
+
+        ensurePrivateDirectories()
+
         if let data = try? Data(contentsOf: pairingMetaURL),
            let decoded = try? JSONDecoder().decode(PairingRecordSummary.self, from: data) {
             self.pairingSummary = decoded
         }
     }
 
-    // MARK: - 1. Wi-Fi Push to Apple Music / iTunes Hot-Folder Bridge
-
-    public func testBridgeConnection(baseURL: String) async {
-        let clean = baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard let url = URL(string: "\(clean)/health") else {
-            isBridgeReachable = false
-            bridgeStatusText = "Invalid URL"
-            return
-        }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 5
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            if let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let target = obj["autoAddFolder"] as? String {
-                isBridgeReachable = true
-                bridgeStatusText = "Connected · \(target)"
-            } else {
-                isBridgeReachable = false
-                bridgeStatusText = "Bridge responded with unexpected status"
-            }
-        } catch {
-            isBridgeReachable = false
-            bridgeStatusText = "Unreachable (\(error.localizedDescription))"
+    private func ensurePrivateDirectories() {
+        for dir in [pairingDir, stateDir] {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         }
     }
 
-    public func pushTrackToBridge(track: TrackItem, store: LibraryStore) async throws {
-        let clean = store.syncConfig.bridgeURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard let url = URL(string: "\(clean)/ingest") else {
-            throw SyncError.invalidBridgeURL
-        }
-        let fileURL = store.mp3URL(for: track)
-        let mp3Data = try Data(contentsOf: fileURL)
-
-        let boundary = "Boundary-\(UUID().uuidString)"
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 60
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-
-        var body = Data()
-        body.append(Data("--\(boundary)\r\n".utf8))
-        body.append(Data("Content-Disposition: form-data; name=\"file\"; filename=\"\(track.fileName)\"\r\n".utf8))
-        body.append(Data("Content-Type: audio/mpeg\r\n\r\n".utf8))
-        body.append(mp3Data)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        req.httpBody = body
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let msg = String(data: data, encoding: .utf8) ?? "Bridge rejected upload"
-            throw SyncError.bridgeError(msg)
-        }
-        store.markSynced(track.id)
-    }
-
-    public func pushAllUnsynced(store: LibraryStore) async throws -> Int {
-        let pending = store.tracks.filter { !$0.syncedToMusic }
-        guard !pending.isEmpty else { return 0 }
-        isSyncing = true
-        syncProgress = 0
-        defer { isSyncing = false }
-
-        var pushed = 0
-        for (idx, track) in pending.enumerated() {
-            try await pushTrackToBridge(track: track, store: store)
-            pushed += 1
-            syncProgress = Double(idx + 1) / Double(pending.count)
-        }
-        return pushed
-    }
-
-    // MARK: - 2. On-Device Loopback Pairing & lockdownd Probe
+    // MARK: - 1. Pairing File Import (.plist / .mobiledevicepairing)
 
     public func importPairingRecord(from url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -125,20 +68,38 @@ public final class iTunesSyncService: ObservableObject {
 
         let data = try Data(contentsOf: url)
         guard let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
-            throw SyncError.bridgeError("Invalid pairing .plist/.mobiledevicepairing file.")
+            throw SyncError.syncFailed("The selected file is not a valid Apple pairing .plist.")
         }
 
-        let udid = (plist["UDID"] as? String) ?? (plist["UniqueDeviceID"] as? String) ?? "Imported Device"
-        let wifi = (plist["WiFiMACAddress"] as? String) ?? "Unknown"
         let hasCerts = plist["HostCertificate"] != nil && plist["HostPrivateKey"] != nil && plist["RootCertificate"] != nil
+        guard hasCerts else {
+            throw SyncError.syncFailed("Pairing file is missing HostCertificate, HostPrivateKey, or RootCertificate.")
+        }
 
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        try data.write(to: docs.appendingPathComponent("device_pairing.plist"), options: .atomic)
+        let rawNameStem = url.deletingPathExtension().lastPathComponent
+        let udid = (plist["UDID"] as? String)
+            ?? (plist["UniqueDeviceID"] as? String)
+            ?? (rawNameStem.isEmpty ? "device" : rawNameStem)
+        let wifi = (plist["WiFiMACAddress"] as? String) ?? "Unknown"
+
+        ensurePrivateDirectories()
+        // Remove older pairing plists so rustunes always uses the user's imported record cleanly
+        if let existing = try? FileManager.default.contentsOfDirectory(at: pairingDir, includingPropertiesForKeys: nil) {
+            for old in existing where old.pathExtension.lowercased() == "plist" {
+                try? FileManager.default.removeItem(at: old)
+            }
+        }
+
+        let destName = "\(udid).plist"
+        let destURL = pairingDir.appendingPathComponent(destName)
+        try data.write(to: destURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destURL.path)
 
         let summary = PairingRecordSummary(
             udid: udid,
             wifiMACAddress: wifi,
-            hasCertificates: hasCerts,
+            hasCertificates: true,
+            fileName: destName,
             importedAt: Date()
         )
         self.pairingSummary = summary
@@ -147,19 +108,116 @@ public final class iTunesSyncService: ObservableObject {
         }
     }
 
-    public func probeLoopbackLockdownd() async {
-        loopbackStatusText = "Probing 10.7.0.1:62078 & 127.0.0.1:62078…"
-        let hosts = ["10.7.0.1", "127.0.0.1"]
-        for host in hosts {
-            let ok = await probeLockdowndPort(host: host, port: 62078)
-            if ok {
+    // MARK: - 2. LocalDevVPN Loopback Probe + rustunes Device Check
+
+    public func checkDeviceOverLoopback(loopbackIP: String) async {
+        let host = loopbackIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "10.7.0.1" : loopbackIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        loopbackStatusText = "Checking LocalDevVPN on \(host):62078…"
+
+        let socketOK = await probeLockdowndPort(host: host, port: 62078)
+        guard socketOK else {
+            loopbackReachable = false
+            loopbackStatusText = "LocalDevVPN not reachable at \(host):62078. Turn on LocalDevVPN first."
+            return
+        }
+
+        guard let pair = pairingSummary else {
+            loopbackReachable = true
+            loopbackStatusText = "LocalDevVPN active on \(host):62078. Import your pairing .plist to finish."
+            return
+        }
+
+        loopbackStatusText = "Verifying paired Apple Music library over lockdownd…"
+        let pDir = pairingDir.path
+        let sDir = stateDir.path
+        let udidArg = (pair.udid == "device" || pair.udid == "Imported Device") ? "" : pair.udid
+
+        let rawJSON: String = await Task.detached(priority: .userInitiated) {
+            guard let ptr = lt_rustunes_check(pDir, sDir, udidArg, host) else {
+                return "{\"ok\":false,\"error\":\"Bridge returned null\"}"
+            }
+            defer { lt_rustunes_free_string(ptr) }
+            return String(cString: ptr)
+        }.value
+
+        if let data = rawJSON.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if (obj["ok"] as? Bool) == true, let report = obj["report"] as? [String: Any] {
                 loopbackReachable = true
-                loopbackStatusText = "lockdownd reachable on \(host):62078 (Loopback tunnel active)"
-                return
+                let dev = report["device"] as? [String: Any]
+                let name = (dev?["name"] as? String) ?? "iPhone"
+                let ver = (dev?["product_version"] as? String) ?? ""
+                let ready = (report["readiness"] as? [String: Any])?["state"] as? String ?? "ready"
+                let dbItems = ((report["database"] as? [String: Any])?["items"] as? Int) ?? 0
+                loopbackStatusText = "Connected to \(name) (iOS \(ver))"
+                deviceSummaryText = "Library state: \(ready) · \(dbItems) tracks in Apple Music"
+            } else {
+                loopbackReachable = false
+                let errMsg = (obj["error"] as? String) ?? "Pairing check failed"
+                loopbackStatusText = errMsg
             }
         }
-        loopbackReachable = false
-        loopbackStatusText = "No loopback tunnel on 10.7.0.1:62078. Enable StosVPN / LocalDevVPN, or use Wi-Fi Bridge."
+    }
+
+    // MARK: - 3. On-Device Stock Apple Music Sync (init / pull / atc sync)
+
+    public func syncStagingToAppleMusic(store: LibraryStore) async throws -> String {
+        guard let pair = pairingSummary else {
+            throw SyncError.missingPairingRecord
+        }
+        guard !isSyncing else {
+            throw SyncError.syncFailed("A sync is already running.")
+        }
+
+        let host = store.syncConfig.loopbackIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetIP = host.isEmpty ? "10.7.0.1" : host
+
+        let socketOK = await probeLockdowndPort(host: targetIP, port: 62078)
+        guard socketOK else {
+            loopbackReachable = false
+            throw SyncError.tunnelInactive
+        }
+
+        isSyncing = true
+        syncStatusDetail = "Connecting to com.apple.atc via LocalDevVPN…"
+        defer { isSyncing = false }
+
+        ensurePrivateDirectories()
+        let pDir = pairingDir.path
+        let srcDir = store.stagingDirectory.path
+        let sDir = stateDir.path
+        let udidArg = (pair.udid == "device" || pair.udid == "Imported Device") ? "" : pair.udid
+
+        let rawJSON: String = await Task.detached(priority: .userInitiated) {
+            guard let ptr = lt_rustunes_sync_push(pDir, srcDir, sDir, udidArg, targetIP) else {
+                return "{\"ok\":false,\"error\":\"Sync returned null\"}"
+            }
+            defer { lt_rustunes_free_string(ptr) }
+            return String(cString: ptr)
+        }.value
+
+        guard let data = rawJSON.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SyncError.syncFailed("Unexpected sync response.")
+        }
+
+        guard (obj["ok"] as? Bool) == true else {
+            let err = (obj["error"] as? String) ?? "Sync was blocked by iOS."
+            syncStatusDetail = err
+            throw SyncError.syncFailed(err)
+        }
+
+        for track in store.tracks where !track.syncedToMusic {
+            store.markSynced(track.id)
+        }
+
+        let didInit = (obj["initialized"] as? Bool) == true
+        let msg = didInit
+            ? "Initialized iPhone Music identity and synced tracks into Apple Music."
+            : "Synced tracks directly into the stock Apple Music library."
+        syncStatusDetail = msg
+        loopbackReachable = true
+        return msg
     }
 
     private func probeLockdowndPort(host: String, port: UInt16) async -> Bool {
@@ -190,7 +248,6 @@ public final class iTunesSyncService: ObservableObject {
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    // Send lockdownd QueryType plist packet: 4-byte BE length + XML plist
                     let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict><key>Label</key><string>localTunes</string><key>Request</key><string>QueryType</string></dict></plist>"
                     let payload = Data(xml.utf8)
                     var len = UInt32(payload.count).bigEndian

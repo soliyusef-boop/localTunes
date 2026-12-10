@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""
+Clones fbiba/rustunes and prepares an aarch64-apple-ios staticlib workspace:
+1) Adds crates/rustunes-ios-ffi (from ios/RustunesBridge) as a workspace member.
+2) Enables pure-Rust JPEG & PNG support in `image` so artwork raster verification
+   works in-process on iOS without spawning `ffmpeg`.
+3) Adds `DeviceConfig::over_wifi_with_pairing_dir(...)` to point Wi-Fi/loopback
+   pairing lookups at the iOS app's Documents/PairingRecords directory.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD_DIR = ROOT / "build" / "rustunes-src"
+BRIDGE_SRC = ROOT / "ios" / "RustunesBridge"
+
+
+def clone_rustunes() -> None:
+    if BUILD_DIR.exists():
+        shutil.rmtree(BUILD_DIR)
+    BUILD_DIR.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--branch",
+            "master",
+            "https://github.com/fbiba/rustunes.git",
+            str(BUILD_DIR),
+        ],
+        check=True,
+    )
+
+
+def patch_workspace_cargo() -> None:
+    cargo_path = BUILD_DIR / "Cargo.toml"
+    txt = cargo_path.read_text(encoding="utf-8")
+
+    old_members = 'members = ["crates/music-protocol", "crates/rustunes"]'
+    new_members = 'members = ["crates/music-protocol", "crates/rustunes", "crates/rustunes-ios-ffi"]'
+    assert old_members in txt, "Unexpected members line in rustunes Cargo.toml"
+    txt = txt.replace(old_members, new_members, 1)
+
+    old_image = 'image = { version = "=0.25.10", default-features = false, features = ["gif", "bmp", "tiff"] }'
+    new_image = 'image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff"] }'
+    assert old_image in txt, "Unexpected image line in rustunes Cargo.toml"
+    txt = txt.replace(old_image, new_image, 1)
+
+    cargo_path.write_text(txt, encoding="utf-8")
+
+    # Copy our FFI crate inside crates/rustunes-ios-ffi
+    dest = BUILD_DIR / "crates" / "rustunes-ios-ffi"
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(BRIDGE_SRC, dest)
+
+
+def patch_device_rs() -> None:
+    dev_path = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "execution" / "device.rs"
+    txt = dev_path.read_text(encoding="utf-8")
+    target = "    pub fn over_wifi(mut self, address: Option<IpAddr>, remembered: Option<PathBuf>) -> Self {"
+    addition = """    pub fn over_wifi_with_pairing_dir(
+        mut self,
+        address: Option<IpAddr>,
+        pairing_records: PathBuf,
+    ) -> Self {
+        self.wifi = Some(WifiConfig {
+            address,
+            pairing_records,
+            remembered: None,
+            fallback: None,
+        });
+        self
+    }
+
+"""
+    assert target in txt, "Could not locate over_wifi in device.rs"
+    txt = txt.replace(target, addition + target, 1)
+    dev_path.write_text(txt, encoding="utf-8")
+
+
+def patch_artwork_rs() -> None:
+    art_path = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "verification" / "artwork.rs"
+    txt = art_path.read_text(encoding="utf-8")
+
+    # Replace decode_batch body with pure-Rust JPEG decoding
+    start_batch = txt.find("fn decode_batch(")
+    end_batch = txt.find("fn frame_hashes(", start_batch)
+    assert start_batch != -1 and end_batch != -1, "Could not locate decode_batch in artwork.rs"
+
+    new_batch = """fn decode_batch(
+    renditions: &[HeldRendition],
+    control: &Control,
+) -> Result<Vec<DecodedRenditionRaster>> {
+    control.check()?;
+    let mut decoded = Vec::with_capacity(renditions.len());
+    for r in renditions {
+        let mut held = r.held.try_clone()?;
+        let (before, width, height) = held_geometry(&mut held, r.edge, r.bytes, r.sha256)?;
+        let expected_rgb_bytes = renditions::rgb24_bytes(width, height)?;
+        let digest = decode_jpeg_to_bound(held, expected_rgb_bytes, control.deadline.into_std(), Arc::clone(&control.cancelled))?;
+        ensure!(
+            unchanged(&before, &r.held.metadata()?),
+            "held JPEG changed across hashing/decoding"
+        );
+        decoded.push(DecodedRenditionRaster {
+            width,
+            height,
+            rgb24_sha256: digest,
+        });
+    }
+    control.check()?;
+    Ok(decoded)
+}
+
+"""
+    txt = txt[:start_batch] + new_batch + txt[end_batch:]
+
+    # Replace decode_jpeg_to_bound with pure-Rust image crate JPEG decoder
+    start_single = txt.find("fn decode_jpeg_to_bound(")
+    end_single = txt.find("struct Log {", start_single)
+    assert start_single != -1 and end_single != -1, "Could not locate decode_jpeg_to_bound in artwork.rs"
+
+    new_single = """fn decode_jpeg_to_bound(
+    mut held: File,
+    expected_rgb_bytes: u64,
+    _deadline: std::time::Instant,
+    cancelled: Arc<AtomicBool>,
+) -> Result<[u8; 32]> {
+    ensure!(!cancelled.load(Ordering::Relaxed), "JPEG decode cancelled");
+    let metadata_before = held.metadata()?;
+    held.rewind()?;
+    let mut bytes = Vec::new();
+    held.by_ref().take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 <= MAX_IMAGE_BYTES, "held JPEG exceeds bound");
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+        .context("decoding JPEG via pure-Rust decoder")?;
+    let rgb = img.to_rgb8();
+    let raw = rgb.as_raw();
+    ensure!(raw.len() as u64 == expected_rgb_bytes, "decoded JPEG pixel size differs");
+    let digest: [u8; 32] = Sha256::digest(raw).into();
+    let after = held.metadata()?;
+    ensure!(
+        metadata_before.dev() == after.dev()
+            && metadata_before.ino() == after.ino()
+            && metadata_before.len() == after.len()
+            && metadata_before.mtime() == after.mtime()
+            && metadata_before.mtime_nsec() == after.mtime_nsec()
+            && metadata_before.ctime() == after.ctime()
+            && metadata_before.ctime_nsec() == after.ctime_nsec(),
+        "held JPEG changed during decode"
+    );
+    Ok(digest)
+}
+
+"""
+    txt = txt[:start_single] + new_single + txt[end_single:]
+    art_path.write_text(txt, encoding="utf-8")
+
+
+def main() -> None:
+    clone_rustunes()
+    patch_workspace_cargo()
+    patch_device_rs()
+    patch_artwork_rs()
+    print("Prepared rustunes-ios-ffi workspace at", BUILD_DIR)
+
+
+if __name__ == "__main__":
+    main()

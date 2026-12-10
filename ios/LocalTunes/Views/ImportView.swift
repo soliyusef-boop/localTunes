@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ImportView: View {
     @EnvironmentObject private var store: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var syncService: iTunesSyncService
     @EnvironmentObject private var coordinator: IngestCoordinator
 
@@ -49,7 +50,7 @@ struct ImportView: View {
                 } header: {
                     Text("Source Media")
                 } footer: {
-                    Text("Supports MP3, WAV, AIFF, M4A, FLAC, MP4, and MOV. Videos also work directly from the iOS Share Sheet.")
+                    Text("Supports MP3, WAV, AIFF, M4A, FLAC, MP4, and MOV. You can also share files directly from Photos or Files via the iOS Share Sheet.")
                 }
 
                 Section("Encoding Preset") {
@@ -89,7 +90,7 @@ struct ImportView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 ProgressView(value: progressValue)
                                 Text("Encoding MP3 with LAME 3.100.3… \(Int(progressValue * 100))%")
-                                    .font(.footnote)
+                                    .font(.footnote.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 4)
@@ -113,8 +114,14 @@ struct ImportView: View {
                             .foregroundStyle(.green)
                     }
                 }
+
+                Color.clear
+                    .frame(height: player.currentTrack == nil ? 86 : 152)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
-            .navigationTitle("Import & Convert")
+            .scrollContentBackground(.hidden)
+            .navigationTitle("Convert")
             .onAppear { quality = store.syncConfig.defaultQuality }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -219,9 +226,9 @@ struct ImportView: View {
             )
             store.addTrack(track)
             if store.syncConfig.autoSyncOnImport {
-                try? await syncService.pushTrackToBridge(track: track, store: store)
+                _ = try? await syncService.syncStagingToAppleMusic(store: store)
             }
-            statusMessage = "Converted \"\(cleanTitle)\" to MP3 and saved to Library."
+            statusMessage = "Converted \"\(cleanTitle)\" to MP3."
             pendingSourceURL = nil
             coordinator.selectedTab = 0
         } catch {

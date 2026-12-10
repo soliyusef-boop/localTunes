@@ -3,10 +3,12 @@ import UniformTypeIdentifiers
 
 struct SyncView: View {
     @EnvironmentObject private var store: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var syncService: iTunesSyncService
+    @Environment(\.openURL) private var openURL
 
-    @State private var bridgeURL = ""
-    @State private var backendURL = ""
+    @State private var loopbackIP = "10.7.0.1"
+    @State private var backendURL = "https://localtunes.soliman.cfd"
     @State private var autoSync = false
     @State private var defaultQuality: MP3QualityPreset = .vbrV0
 
@@ -21,85 +23,115 @@ struct SyncView: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        Text("Bridge URL")
-                        TextField("http://192.168.1.100:8765", text: $bridgeURL)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                    }
-
-                    Toggle("Auto-Push New Tracks", isOn: $autoSync)
-
-                    Button {
-                        saveSettings()
-                        Task { await syncService.testBridgeConnection(baseURL: bridgeURL) }
-                    } label: {
-                        Label("Test Wi-Fi Bridge", systemImage: "antenna.radiowaves.left.and.right")
-                            .frame(minHeight: 36)
-                    }
-
-                    Button {
-                        saveSettings()
-                        Task { await pushPending() }
-                    } label: {
-                        HStack {
-                            Label("Push \(unsyncedCount) Unsynced Track(s) to Apple Music", systemImage: "arrow.up.circle.fill")
-                            Spacer()
-                            if syncService.isSyncing {
-                                ProgressView(value: syncService.syncProgress)
-                                    .frame(width: 60)
-                            }
-                        }
-                        .frame(minHeight: 36)
-                    }
-                    .disabled(unsyncedCount == 0 || syncService.isSyncing)
-
-                    Text(syncService.bridgeStatusText)
-                        .font(.footnote)
-                        .foregroundStyle(syncService.isBridgeReachable ? .green : .secondary)
-                } header: {
-                    Text("Apple Music Wi-Fi Auto-Import (Sync Library Safe)")
-                } footer: {
-                    Text("Run `curl -fsSL https://localtunes.soliman.cfd/bridge.py | python3 -` on your Mac or Windows PC. Tracks land directly in Apple Music / iTunes's \"Automatically Add to Music\" folder and sync via iCloud Music Library without overwriting existing songs.")
-                }
-
-                Section {
                     Button {
                         showPairingImporter = true
                     } label: {
                         Label(
-                            syncService.pairingSummary == nil ? "Import Pairing Record (.plist)" : "Replace Pairing Record",
+                            syncService.pairingSummary == nil ? "Import Pairing File (.plist)" : "Replace Pairing File",
                             systemImage: "key.icloud"
                         )
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 40)
                     }
 
                     if let pair = syncService.pairingSummary {
-                        LabeledContent("Paired UDID", value: pair.udid)
-                        LabeledContent("Certificates", value: pair.hasCertificates ? "Valid Host + Root" : "Incomplete")
+                        LabeledContent("Pairing File", value: pair.fileName)
+                        LabeledContent("Device UDID", value: pair.udid)
+                        LabeledContent("Status", value: pair.hasCertificates ? "Valid Host & Root Keys" : "Invalid")
                     }
-
-                    Button {
-                        Task { await syncService.probeLoopbackLockdownd() }
-                    } label: {
-                        Label("Probe Loopback lockdownd (62078)", systemImage: "network")
-                            .frame(minHeight: 36)
-                    }
-
-                    Text(syncService.loopbackStatusText)
-                        .font(.footnote)
-                        .foregroundStyle(syncService.loopbackReachable ? .green : .secondary)
                 } header: {
-                    Text("On-Device Loopback Sync (Experimental)")
+                    Text("1. One-Time Pairing File")
                 } footer: {
-                    Text("iOS blocks local USB/Wi-Fi atc library injection while iCloud Sync Library is enabled in Settings → Music. Keep Sync Library off when using direct lockdownd pairing, or use the Wi-Fi Bridge above when Sync Library is on.")
+                    Text("Same pairing .plist or .mobiledevicepairing file used by SideStore / JitterbugPair. Once imported, no computer is ever required.")
                 }
 
                 Section {
                     HStack {
-                        Text("yt-dlp Engine")
+                        Text("Loopback IP")
+                        Spacer()
+                        TextField("10.7.0.1", text: $loopbackIP)
+                            .multilineTextAlignment(.trailing)
+                            .keyboardType(.decimalPad)
+                    }
+
+                    Button {
+                        saveSettings()
+                        Task { await syncService.checkDeviceOverLoopback(loopbackIP: loopbackIP) }
+                    } label: {
+                        Label("Test LocalDevVPN & Check Music Library", systemImage: "antenna.radiowaves.left.and.right")
+                            .frame(minHeight: 40)
+                    }
+
+                    Button {
+                        if let url = URL(string: "https://apps.apple.com/app/localdevvpn/id6755608044") {
+                            openURL(url)
+                        }
+                    } label: {
+                        Label("Get LocalDevVPN on App Store", systemImage: "arrow.up.forward.app")
+                            .frame(minHeight: 36)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(syncService.loopbackStatusText)
+                            .font(.footnote)
+                            .foregroundStyle(syncService.loopbackReachable ? .green : .secondary)
+                        if !syncService.deviceSummaryText.isEmpty {
+                            Text(syncService.deviceSummaryText)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } header: {
+                    Text("2. LocalDevVPN Loopback")
+                } footer: {
+                    Text("Toggle LocalDevVPN (or StosVPN) on before syncing so localTunes talks directly to lockdownd and com.apple.atc on 10.7.0.1.")
+                }
+
+                Section {
+                    Toggle("Auto-Sync New Tracks to Apple Music", isOn: $autoSync)
+                        .onChange(of: autoSync) { _ in saveSettings() }
+
+                    Button {
+                        saveSettings()
+                        Task { await syncNow() }
+                    } label: {
+                        HStack {
+                            Label(
+                                unsyncedCount > 0
+                                    ? "Sync \(unsyncedCount) Track(s) to Apple Music"
+                                    : "Sync Library to Apple Music",
+                                systemImage: "music.note.house.fill"
+                            )
+                            Spacer()
+                            if syncService.isSyncing {
+                                ProgressView()
+                            }
+                        }
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(syncService.isSyncing || syncService.pairingSummary == nil || store.tracks.isEmpty)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+
+                    if !syncService.syncStatusDetail.isEmpty {
+                        Text(syncService.syncStatusDetail)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("3. Stock Apple Music Injection (com.apple.atc)")
+                } footer: {
+                    Text("Important: Turn off Settings → Apps → Music → Sync Library so iOS allows direct local com.apple.atc library sync without cloud locks.")
+                }
+
+                Section {
+                    Picker("Default Bitrate", selection: $defaultQuality) {
+                        ForEach(MP3QualityPreset.allCases) { preset in
+                            Text(preset.label).tag(preset)
+                        }
+                    }
+                    HStack {
+                        Text("yt-dlp Fallback")
                         Spacer()
                         TextField("https://localtunes.soliman.cfd", text: $backendURL)
                             .multilineTextAlignment(.trailing)
@@ -107,29 +139,23 @@ struct SyncView: View {
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
                     }
-
-                    Picker("Default Quality", selection: $defaultQuality) {
-                        ForEach(MP3QualityPreset.allCases) { preset in
-                            Text(preset.label).tag(preset)
-                        }
-                    }
-
                     Button("Save Preferences") {
                         saveSettings()
                         alertMessage = "Preferences saved."
                     }
                 } header: {
-                    Text("Conversion & Cloud Fallback")
+                    Text("Encoding & Extractor")
                 }
 
-                Section("Files & USB Staging") {
-                    LabeledContent("Staging Folder", value: "On My iPhone / localTunes / iTunes_Staging")
-                    LabeledContent("Stored Tracks", value: "\(store.tracks.count)")
-                }
+                Color.clear
+                    .frame(height: player.currentTrack == nil ? 86 : 152)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("Sync")
             .onAppear {
-                bridgeURL = store.syncConfig.bridgeURL
+                loopbackIP = store.syncConfig.loopbackIP
                 backendURL = store.syncConfig.backendURL
                 autoSync = store.syncConfig.autoSyncOnImport
                 defaultQuality = store.syncConfig.defaultQuality
@@ -142,7 +168,7 @@ struct SyncView: View {
                 if case .success(let urls) = result, let url = urls.first {
                     do {
                         try syncService.importPairingRecord(from: url)
-                        alertMessage = "Pairing record imported for lockdownd probing."
+                        alertMessage = "Pairing file imported. Turn on LocalDevVPN and tap Test LocalDevVPN."
                     } catch {
                         alertMessage = error.localizedDescription
                     }
@@ -162,7 +188,7 @@ struct SyncView: View {
     private func saveSettings() {
         store.saveConfig(
             SyncBridgeConfig(
-                bridgeURL: bridgeURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                loopbackIP: loopbackIP.trimmingCharacters(in: .whitespacesAndNewlines),
                 backendURL: backendURL.trimmingCharacters(in: .whitespacesAndNewlines),
                 defaultQuality: defaultQuality,
                 autoSyncOnImport: autoSync
@@ -170,10 +196,9 @@ struct SyncView: View {
         )
     }
 
-    private func pushPending() async {
+    private func syncNow() async {
         do {
-            let count = try await syncService.pushAllUnsynced(store: store)
-            alertMessage = "Pushed \(count) MP3(s) to Apple Music Auto-Add folder."
+            alertMessage = try await syncService.syncStagingToAppleMusic(store: store)
         } catch {
             alertMessage = error.localizedDescription
         }

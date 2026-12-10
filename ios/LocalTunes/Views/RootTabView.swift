@@ -4,45 +4,50 @@ struct RootTabView: View {
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var coordinator: IngestCoordinator
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabIndicatorNS
+
+    private let tabs: [(id: Int, title: String, icon: String)] = [
+        (0, "Library", "music.note.list"),
+        (1, "Convert", "waveform.badge.plus"),
+        (2, "YouTube", "magnifyingglass"),
+        (3, "Sync", "antenna.radiowaves.left.and.right")
+    ]
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: $coordinator.selectedTab) {
-                LibraryView()
-                    .tabItem {
-                        Label("Library", systemImage: "music.note.list")
-                    }
-                    .tag(0)
+            StudioBackdrop()
 
-                ImportView()
-                    .tabItem {
-                        Label("Import", systemImage: "square.and.arrow.down")
-                    }
-                    .tag(1)
-
-                SearchView()
-                    .tabItem {
-                        Label("YouTube", systemImage: "magnifyingglass")
-                    }
-                    .tag(2)
-
-                SyncView()
-                    .tabItem {
-                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .tag(3)
+            Group {
+                switch coordinator.selectedTab {
+                case 0: LibraryView()
+                case 1: ImportView()
+                case 2: SearchView()
+                default: SyncView()
+                }
             }
-            .tint(.accentColor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if let track = player.currentTrack {
-                MiniPlayerBar(track: track, reduceTransparency: reduceTransparency)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 58)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            // Floating Liquid Glass functional chrome
+            VStack(spacing: 10) {
+                if let track = player.currentTrack {
+                    MiniPlayerBar(track: track)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
+                LiquidGlassTabDock(
+                    tabs: tabs,
+                    selection: $coordinator.selectedTab,
+                    namespace: tabIndicatorNS
+                )
             }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 6)
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
+        .animation(
+            reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86),
+            value: player.currentTrack?.id
+        )
         .alert("localTunes", isPresented: Binding(
             get: { coordinator.shareNotice != nil },
             set: { if !$0 { coordinator.shareNotice = nil } }
@@ -54,15 +59,54 @@ struct RootTabView: View {
     }
 }
 
+private struct LiquidGlassTabDock: View {
+    let tabs: [(id: Int, title: String, icon: String)]
+    @Binding var selection: Int
+    var namespace: Namespace.ID
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(tabs, id: \.id) { tab in
+                let isSelected = selection == tab.id
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        selection = tab.id
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                        Text(tab.title)
+                            .font(.caption2.weight(isSelected ? .semibold : .medium))
+                    }
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary.opacity(0.75))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(Color.accentColor.opacity(scheme == .dark ? 0.22 : 0.13))
+                                .matchedGeometryEffect(id: "ActiveTabPill", in: namespace)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+            }
+        }
+        .padding(5)
+        .liquidGlassSurface(cornerRadius: 30)
+    }
+}
+
 private struct MiniPlayerBar: View {
     let track: TrackItem
-    let reduceTransparency: Bool
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var player: AudioPlayerManager
 
     var body: some View {
         HStack(spacing: 12) {
-            ArtworkThumbView(image: store.artworkImage(for: track), size: 40)
+            ArtworkThumbView(image: store.artworkImage(for: track), size: 42)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title)
@@ -70,7 +114,7 @@ private struct MiniPlayerBar: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text("\(track.artist) · \(formatTime(player.currentTime)) / \(formatTime(player.duration))")
-                    .font(.caption)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -99,20 +143,7 @@ private struct MiniPlayerBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background {
-            if reduceTransparency {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(.secondarySystemBackground))
-            } else {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.ultraThinMaterial)
-            }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 10, x: 0, y: 4)
+        .liquidGlassSurface(cornerRadius: 22)
     }
 }
 
@@ -136,7 +167,7 @@ struct ArtworkThumbView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: max(6, size * 0.18), style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: max(8, size * 0.2), style: .continuous))
     }
 }
 

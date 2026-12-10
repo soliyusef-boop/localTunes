@@ -46,9 +46,9 @@ struct LibraryView: View {
                                 }
                                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                     Button {
-                                        Task { await pushSingleTrack(track) }
+                                        Task { await syncLibraryToAppleMusic() }
                                     } label: {
-                                        Label("Push to Music", systemImage: "arrow.up.circle.fill")
+                                        Label("Sync to Music", systemImage: "arrow.triangle.2.circlepath")
                                     }
                                     .tint(.accentColor)
                                 }
@@ -73,9 +73,9 @@ struct LibraryView: View {
                                         Label("Edit ID3 Tags", systemImage: "tag")
                                     }
                                     Button {
-                                        Task { await pushSingleTrack(track) }
+                                        Task { await syncLibraryToAppleMusic() }
                                     } label: {
-                                        Label("Push to Apple Music Bridge", systemImage: "desktopcomputer")
+                                        Label("Sync to Apple Music (LocalDevVPN)", systemImage: "music.note")
                                     }
                                     ShareLink(item: store.mp3URL(for: track)) {
                                         Label("Export MP3 File", systemImage: "square.and.arrow.up")
@@ -90,13 +90,18 @@ struct LibraryView: View {
                                 }
                             }
                         } header: {
-                            Text("\(filteredTracks.count) Ready MP3s")
+                            Text("\(filteredTracks.count) MP3 Tracks")
                         } footer: {
-                            Text("Swipe right to push directly into Apple Music via your Wi-Fi Bridge, or open the Sync tab for batch transfer.")
+                            Text("Tap Sync to inject tracks directly into your iPhone's Music app via LocalDevVPN and your pairing .plist.")
                         }
+
+                        Color.clear
+                            .frame(height: player.currentTrack == nil ? 86 : 152)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                     .listStyle(.insetGrouped)
-                    .padding(.bottom, player.currentTrack == nil ? 0 : 68)
+                    .scrollContentBackground(.hidden)
                 }
             }
             .navigationTitle("Library")
@@ -105,17 +110,22 @@ struct LibraryView: View {
                 if !store.tracks.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            Task { await pushAllPending() }
+                            Task { await syncLibraryToAppleMusic() }
                         } label: {
-                            Label("Sync All", systemImage: "arrow.triangle.2.circlepath")
+                            if syncService.isSyncing {
+                                ProgressView()
+                            } else {
+                                Label("Sync to Apple Music", systemImage: "arrow.triangle.2.circlepath")
+                            }
                         }
+                        .disabled(syncService.isSyncing)
                     }
                 }
             }
             .sheet(item: $editingTrack) { track in
                 TrackEditorSheet(track: track)
             }
-            .alert("Sync Status", isPresented: Binding(
+            .alert("Apple Music Sync", isPresented: Binding(
                 get: { feedbackMessage != nil },
                 set: { if !$0 { feedbackMessage = nil } }
             )) {
@@ -126,21 +136,9 @@ struct LibraryView: View {
         }
     }
 
-    private func pushSingleTrack(_ track: TrackItem) async {
+    private func syncLibraryToAppleMusic() async {
         do {
-            try await syncService.pushTrackToBridge(track: track, store: store)
-            feedbackMessage = "Pushed \"\(track.title)\" into Apple Music Auto-Add folder."
-        } catch {
-            feedbackMessage = error.localizedDescription
-        }
-    }
-
-    private func pushAllPending() async {
-        do {
-            let count = try await syncService.pushAllUnsynced(store: store)
-            feedbackMessage = count == 0
-                ? "All tracks in your library are already synced."
-                : "Pushed \(count) track(s) to Apple Music Auto-Add folder."
+            feedbackMessage = try await syncService.syncStagingToAppleMusic(store: store)
         } catch {
             feedbackMessage = error.localizedDescription
         }
@@ -160,8 +158,8 @@ private struct TrackRow: View {
                 ZStack {
                     ArtworkThumbView(image: artwork, size: 48)
                     if isCurrent {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(.black.opacity(0.42))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.black.opacity(0.45))
                             .frame(width: 48, height: 48)
                         Image(systemName: isPlaying ? "waveform" : "pause.fill")
                             .font(.subheadline.weight(.bold))
@@ -175,7 +173,7 @@ private struct TrackRow: View {
                         .foregroundStyle(isCurrent ? Color.accentColor : .primary)
                         .lineLimit(1)
                     Text("\(track.artist) · \(track.qualityPreset.label) · \(formatTime(track.durationSeconds))")
-                        .font(.footnote)
+                        .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -185,10 +183,10 @@ private struct TrackRow: View {
                 if track.syncedToMusic {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
-                        .accessibilityLabel("Synced to Music")
+                        .accessibilityLabel("In Apple Music")
                 } else {
                     Text(ByteCountFormatter.string(fromByteCount: track.fileSizeBytes, countStyle: .file))
-                        .font(.caption2)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
             }
@@ -205,15 +203,15 @@ private struct EmptyLibraryView: View {
     var body: some View {
         VStack(spacing: 18) {
             Spacer()
-            Image(systemName: "waveform.circle")
-                .font(.system(size: 56, weight: .light))
+            Image(systemName: "waveform.circle.fill")
+                .font(.system(size: 58, weight: .light))
                 .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text("No Tracks Yet")
                     .font(.title2.weight(.semibold))
-                Text("Convert MP3, WAV, MP4, or MOV files on-device, or pull audio from YouTube via yt-dlp Mobile.")
+                Text("Convert MP3, WAV, MP4, or MOV files on-device, or grab tracks from YouTube via yt-dlp Mobile.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -222,7 +220,7 @@ private struct EmptyLibraryView: View {
 
             HStack(spacing: 12) {
                 Button(action: onImport) {
-                    Label("Import Media", systemImage: "square.and.arrow.down")
+                    Label("Convert Media", systemImage: "square.and.arrow.down")
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
@@ -234,6 +232,7 @@ private struct EmptyLibraryView: View {
                 .buttonStyle(.bordered)
             }
             Spacer()
+            Color.clear.frame(height: 82)
         }
         .padding()
     }

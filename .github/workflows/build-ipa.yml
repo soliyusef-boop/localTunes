@@ -5,6 +5,7 @@ on:
     branches: [ "main", "master" ]
     paths:
       - "ios/**"
+      - "scripts/prepare_rustunes_ios.py"
       - ".github/workflows/build-ipa.yml"
   workflow_dispatch:
 
@@ -16,20 +17,36 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Xcode
+      - name: Set up Xcode & iOS SDK
         run: |
           sudo xcodebuild -runFirstLaunch || true
           xcodebuild -version
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install Rust & aarch64-apple-ios target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
 
-      - name: Generate Xcode Project
+      - name: Build Standalone On-Device Sync Engine (librustunes_bridge.a)
         run: |
+          python3 scripts/prepare_rustunes_ios.py
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET=16.0
+          export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos --find clang)"
+          export AR_aarch64_apple_ios="$(xcrun --sdk iphoneos --find ar)"
+          cd build/rustunes-src
+          cargo build --release --target aarch64-apple-ios -p rustunes-ios-ffi
+          mkdir -p ../../ios/RustunesBridge/lib
+          cp target/aarch64-apple-ios/release/librustunes_bridge.a ../../ios/RustunesBridge/lib/librustunes_bridge.a
+          ls -lh ../../ios/RustunesBridge/lib/librustunes_bridge.a
+
+      - name: Install XcodeGen & Generate Xcode Project
+        run: |
+          brew install xcodegen
           cd ios
           xcodegen generate
 
-      - name: Build Unsigned LocalTunes.app (with Share Extension & LAME)
+      - name: Build Unsigned LocalTunes.app (with LAME, rustunes ATC & Share Extension)
         run: |
           xcodebuild -project ios/LocalTunes.xcodeproj \
                      -scheme LocalTunes \
