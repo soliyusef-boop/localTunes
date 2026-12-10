@@ -164,7 +164,7 @@ def _probe_duration(path: Path) -> float:
         return 0.0
 
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_index() -> FileResponse:
     return FileResponse(str(STATIC_DIR / "index.html"))
 
@@ -184,7 +184,7 @@ def health() -> Dict[str, Any]:
     }
 
 
-@app.get("/download/LocalTunes.ipa")
+@app.api_route("/download/LocalTunes.ipa", methods=["GET", "HEAD"])
 def download_ipa() -> FileResponse:
     if not IPA_PATH.exists():
         raise HTTPException(status_code=404, detail="LocalTunes.ipa has not been packaged yet.")
