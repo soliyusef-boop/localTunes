@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <title>localTunes — Sideloadable iOS MP3 Studio &amp; yt-dlp Mobile</title>
+  <meta name="description" content="Convert audio, MP4, MOV, and YouTube links into tagged ID3v2.3 MP3s on iOS and push directly to Apple Music." />
+  <link rel="icon" type="image/png" href="/static/favicon.png" />
+  <link rel="apple-touch-icon" href="/static/icon-180.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="toolbar glass" role="banner">
+    <div class="toolbar__inner">
+      <a class="brand" href="/">
+        <img src="/static/icon-180.png" width="28" height="28" alt="" aria-hidden="true" />
+        <span class="t-headline">localTunes</span>
+      </a>
+      <nav class="toolbar__links" aria-label="Primary links">
+        <a class="toolbar__link" href="https://github.com/nova-backend-hub/localTunes" target="_blank" rel="noopener">GitHub</a>
+        <a class="toolbar__link" href="/altstore-source.json">Source JSON</a>
+        <a class="btn btn--primary btn--sm" href="/download/LocalTunes.ipa" id="headerDownloadBtn">Get IPA</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="workbench" id="main">
+    <!-- Left Rail: Quiet Thesis & Sideload -->
+    <aside class="rail" aria-label="iOS App Sideload">
+      <div class="identity">
+        <img class="identity__icon" src="/static/icon-512.png" width="76" height="76" alt="localTunes app icon" />
+        <div>
+          <h1 class="t-large-title">localTunes</h1>
+          <p class="t-subhead t-secondary">Sideloadable iOS MP3 converter, Share Sheet extractor, and Apple Music bridge.</p>
+        </div>
+      </div>
+
+      <div class="cta-stack">
+        <a class="btn btn--primary btn--block" href="/download/LocalTunes.ipa" id="downloadIpaBtn">
+          Download LocalTunes.ipa <span class="btn__meta" id="ipaSizeLabel"></span>
+        </a>
+        <div class="cta-row">
+          <a class="btn btn--tinted" href="sidestore://source?url=https://localtunes.soliman.cfd/altstore-source.json">Add to SideStore</a>
+          <a class="btn btn--tinted" href="altstore://source?url=https://localtunes.soliman.cfd/altstore-source.json">Add to AltStore</a>
+        </div>
+      </div>
+
+      <h2 class="list-section-header">Package Specs</h2>
+      <div class="list" role="list">
+        <div class="list-row" role="listitem">
+          <span class="t-subhead">Architecture</span>
+          <span class="t-subhead t-secondary">ARM64 · iOS 16+</span>
+        </div>
+        <div class="list-row" role="listitem">
+          <span class="t-subhead">Share Extension</span>
+          <span class="t-subhead t-secondary">URLs, Audio, MP4 &amp; MOV</span>
+        </div>
+        <div class="list-row" role="listitem">
+          <span class="t-subhead">MP3 Engine</span>
+          <span class="t-subhead t-secondary">LAME 3.100.3 · ID3v2.3</span>
+        </div>
+      </div>
+
+      <h2 class="list-section-header">Apple Music Wi-Fi Bridge</h2>
+      <div class="card bridge-card">
+        <p class="t-footnote t-secondary">Run on the Mac or PC signed into Apple Music to auto-import tracks pushed from your iPhone:</p>
+        <div class="code-line">
+          <code id="bridgeCmd">curl -fsSL https://localtunes.soliman.cfd/bridge.py | python3 -</code>
+          <button type="button" class="btn btn--tinted btn--xs" id="copyBridgeBtn" aria-label="Copy bridge command">Copy</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Dominant Cell: Interactive Studio -->
+    <section class="studio card" aria-label="MP3 Studio">
+      <div class="studio__head">
+        <div class="segmented" role="tablist" aria-label="Studio mode">
+          <button type="button" role="tab" aria-selected="true" aria-controls="panel-convert" id="tab-convert" data-panel="convert">Convert Media</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="panel-youtube" id="tab-youtube" data-panel="youtube">yt-dlp Mobile</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="panel-sync" id="tab-sync" data-panel="sync">iTunes Sync</button>
+        </div>
+        <span class="t-caption-1 t-secondary" id="engineStatus">Checking engine…</span>
+      </div>
+
+      <!-- Panel 1: Local Audio & Video -> MP3 -->
+      <div class="panel" id="panel-convert" role="tabpanel" aria-labelledby="tab-convert">
+        <form id="convertForm" class="stack">
+          <label class="dropzone" for="mediaFile">
+            <input id="mediaFile" name="file" type="file" accept="audio/*,video/*,.mp3,.wav,.aiff,.m4a,.flac,.mp4,.mov" required />
+            <span class="t-headline" id="dropTitle">Drop audio or video file</span>
+            <span class="t-footnote t-secondary" id="dropSub">MP3, WAV, AIFF, M4A, FLAC, MP4, or MOV</span>
+          </label>
+
+          <div class="field-grid">
+            <label class="field-group">
+              <span class="t-footnote t-secondary">Title</span>
+              <input class="field" type="text" name="title" id="convTitle" placeholder="Track title" />
+            </label>
+            <label class="field-group">
+              <span class="t-footnote t-secondary">Artist</span>
+              <input class="field" type="text" name="artist" id="convArtist" placeholder="Artist name" />
+            </label>
+            <label class="field-group">
+              <span class="t-footnote t-secondary">Album</span>
+              <input class="field" type="text" name="album" id="convAlbum" value="localTunes Imports" />
+            </label>
+            <label class="field-group">
+              <span class="t-footnote t-secondary">Encoding</span>
+              <select class="field" name="quality" id="convQuality">
+                <option value="v0">V0 VBR (~245 kbps)</option>
+                <option value="320k">320 kbps CBR</option>
+                <option value="192k">192 kbps CBR</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="action-bar">
+            <button type="submit" class="btn btn--primary" id="convertSubmitBtn">Convert to Tagged MP3</button>
+            <span class="t-footnote t-secondary" id="convertFeedback" role="status" aria-live="polite"></span>
+          </div>
+        </form>
+
+        <div id="convertResult" class="result-box" hidden>
+          <div class="result-box__row">
+            <div>
+              <p class="t-headline" id="convOutName">track.mp3</p>
+              <p class="t-footnote t-secondary" id="convOutMeta"></p>
+            </div>
+            <a class="btn btn--tinted btn--sm" id="convDownloadLink" download>Save MP3</a>
+          </div>
+          <audio id="convAudioPreview" controls preload="metadata"></audio>
+        </div>
+      </div>
+
+      <!-- Panel 2: yt-dlp Search & Link -> MP3 -->
+      <div class="panel" id="panel-youtube" role="tabpanel" aria-labelledby="tab-youtube" hidden>
+        <form id="ytForm" class="stack">
+          <div class="yt-input-row">
+            <label class="visually-hidden" for="ytInput">YouTube link or search keywords</label>
+            <input class="field" id="ytInput" type="text" placeholder="Paste YouTube URL or type keywords…" autocomplete="off" />
+            <select class="field field--compact" id="ytQuality" aria-label="MP3 bitrate">
+              <option value="v0">V0</option>
+              <option value="320k">320k</option>
+              <option value="192k">192k</option>
+            </select>
+            <button type="submit" class="btn btn--primary" id="ytGoBtn">Go</button>
+          </div>
+          <p class="t-footnote t-secondary" id="ytFeedback" role="status" aria-live="polite">
+            Paste a link to extract MP3 immediately, or enter keywords to browse results.
+          </p>
+        </form>
+
+        <div id="ytResultBox" class="result-box" hidden>
+          <div class="result-box__row">
+            <div>
+              <p class="t-headline" id="ytOutTitle"></p>
+              <p class="t-footnote t-secondary" id="ytOutMeta"></p>
+            </div>
+            <a class="btn btn--tinted btn--sm" id="ytDownloadLink" download>Save MP3</a>
+          </div>
+          <audio id="ytAudioPreview" controls preload="metadata"></audio>
+        </div>
+
+        <div id="ytList" class="yt-list" aria-live="polite"></div>
+      </div>
+
+      <!-- Panel 3: iTunes / Apple Music Sync Guide -->
+      <div class="panel" id="panel-sync" role="tabpanel" aria-labelledby="tab-sync" hidden>
+        <div class="stack">
+          <div class="list" role="list">
+            <div class="list-row list-row--col" role="listitem">
+              <p class="t-headline">1. Wi-Fi Auto-Import (When Sync Library is On)</p>
+              <p class="t-subhead t-secondary">Apple disables USB/Wi-Fi local iTunes injection while iCloud Sync Library is active. Start the companion bridge on your Mac or Windows PC so pushed MP3s drop into “Automatically Add to Music” and upload cleanly to your library.</p>
+            </div>
+            <div class="list-row list-row--col" role="listitem">
+              <p class="t-headline">2. On-Device Loopback &amp; Pairing Record</p>
+              <p class="t-subhead t-secondary">If Sync Library is turned off in Settings → Music, import your <code>.mobiledevicepairing</code> plist in the Sync tab and verify local <code>lockdownd</code> reachability over port 62078.</p>
+            </div>
+            <div class="list-row list-row--col" role="listitem">
+              <p class="t-headline">3. Share Sheet Anywhere on iOS</p>
+              <p class="t-subhead t-secondary">Tap Share in YouTube, Safari, Files, or Photos and choose <strong>localTunes</strong> to queue links, search phrases, audio files, or MOV/MP4 videos directly for MP3 conversion.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
