@@ -95,6 +95,7 @@
     scrub.value = "0";
     timeEl.textContent = "0:00 / 0:00";
     dock.hidden = false;
+    document.body.classList.add("has-player");
     syncPlayState();
   }
 
@@ -275,7 +276,6 @@
           const img = document.createElement("img");
           img.src = item.thumbnail;
           img.alt = "";
-          img.loading = "lazy";
 
           const info = document.createElement("div");
           info.className = "yt-row__info";

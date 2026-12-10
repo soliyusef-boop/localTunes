@@ -85,7 +85,15 @@ body {
   background: var(--canvas);
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
-  padding-bottom: 104px;
+  padding-bottom: 48px;
+}
+
+body.has-player {
+  padding-bottom: 108px;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .mono {
@@ -695,6 +703,7 @@ body {
   height: 46px;
   object-fit: cover;
   border-radius: 8px;
+  background: var(--surface-subtle);
   flex-shrink: 0;
 }
 
@@ -722,7 +731,7 @@ body {
 .sync-flow {
   display: grid;
   grid-template-columns: 1fr auto 1fr auto 1fr;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -743,6 +752,7 @@ body {
   border: 0.5px solid var(--hairline);
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 2px;
 }
 
@@ -760,6 +770,7 @@ body {
   width: 18px;
   height: 18px;
   color: var(--ink-2);
+  align-self: center;
 }
 
 /* Floating Liquid Glass Now-Playing Mini-Player Dock */
