@@ -254,7 +254,7 @@ public final class iTunesSyncService: ObservableObject {
                     var packet = Data(bytes: &len, count: 4)
                     packet.append(payload)
                     conn.send(content: packet, completion: .contentProcessed { _ in
-                        conn.receive(minimumIncompleteLength: 4, maximumLength: 4096) { data, _, _, _ in
+                        conn.receive(minimumIncompleteLength: 8, maximumLength: 4096) { data, _, _, _ in
                             let valid = (data?.count ?? 0) > 4
                             conn.cancel()
                             if once.claim() {

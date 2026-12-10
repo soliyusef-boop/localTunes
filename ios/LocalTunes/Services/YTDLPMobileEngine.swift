@@ -244,12 +244,14 @@ public enum YTDLPMobileEngine {
             throw YTDLPError.extractionFailed("Bad player URL.")
         }
 
-        let clientProfiles: [(name: String, version: String, ua: String)] = [
-            ("ANDROID_VR", "1.60.19", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"),
-            ("IOS", "19.29.1", "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)")
+        let clientProfiles: [(name: String, version: String, ua: String, extra: [String: Any])] = [
+            ("ANDROID_VR", "1.65.10", "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip", ["deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L", "androidSdkVersion": 32]),
+            ("IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)", ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iOS", "osVersion": "18.3.2"]),
+            ("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip", ["deviceMake": "Google", "deviceModel": "Pixel 9", "osName": "Android", "osVersion": "15", "androidSdkVersion": 35])
         ]
 
         var streamURL: URL?
+        var streamUA = clientProfiles[0].ua
         var resolvedTitle = fallbackTitle
         var resolvedArtist = fallbackArtist
 
@@ -259,22 +261,24 @@ public enum YTDLPMobileEngine {
             req.timeoutInterval = 12
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue(profile.ua, forHTTPHeaderField: "User-Agent")
+            var clientObj: [String: Any] = [
+                "clientName": profile.name,
+                "clientVersion": profile.version,
+                "hl": "en",
+                "gl": "US"
+            ]
+            for (k, v) in profile.extra { clientObj[k] = v }
             let body: [String: Any] = [
-                "context": [
-                    "client": [
-                        "clientName": profile.name,
-                        "clientVersion": profile.version,
-                        "hl": "en",
-                        "gl": "US"
-                    ]
-                ],
-                "videoId": videoID
+                "context": ["client": clientObj],
+                "videoId": videoID,
+                "contentCheckOk": true,
+                "racyCheckOk": true
             ]
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 continue
             }
 
@@ -285,16 +289,20 @@ public enum YTDLPMobileEngine {
 
             if let streaming = json["streamingData"] as? [String: Any],
                let adaptive = streaming["adaptiveFormats"] as? [[String: Any]] {
-                let audioOnly = adaptive.filter {
-                    ($0["mimeType"] as? String)?.contains("audio/") == true && ($0["url"] as? String) != nil
+                let mp4Audio = adaptive.filter {
+                    ($0["mimeType"] as? String)?.contains("audio/mp4") == true && ($0["url"] as? String) != nil
                 }
-                let best = audioOnly.sorted {
+                let candidates = mp4Audio.isEmpty
+                    ? adaptive.filter { ($0["mimeType"] as? String)?.contains("audio/") == true && ($0["url"] as? String) != nil }
+                    : mp4Audio
+                let best = candidates.sorted {
                     let b0 = $0["bitrate"] as? Int ?? 0
                     let b1 = $1["bitrate"] as? Int ?? 0
                     return b0 > b1
                 }.first
                 if let rawUrl = best?["url"] as? String, let u = URL(string: rawUrl) {
                     streamURL = u
+                    streamUA = profile.ua
                     break
                 }
             }
@@ -308,7 +316,10 @@ public enum YTDLPMobileEngine {
         let tempAudio = FileManager.default.temporaryDirectory.appendingPathComponent("yt_\(videoID).m4a")
         defer { try? FileManager.default.removeItem(at: tempAudio) }
 
-        let (downloadedTmp, dlResp) = try await URLSession.shared.download(from: directAudioURL)
+        var dlReq = URLRequest(url: directAudioURL)
+        dlReq.timeoutInterval = 30
+        dlReq.setValue(streamUA, forHTTPHeaderField: "User-Agent")
+        let (downloadedTmp, dlResp) = try await URLSession.shared.download(for: dlReq)
         guard let http = dlResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw YTDLPError.extractionFailed("Stream download blocked.")
         }
