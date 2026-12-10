@@ -54,6 +54,12 @@ def patch_workspace_cargo() -> None:
 
     cargo_path.write_text(txt, encoding="utf-8")
 
+    rustunes_cargo = BUILD_DIR / "crates" / "rustunes" / "Cargo.toml"
+    rc_txt = rustunes_cargo.read_text(encoding="utf-8")
+    if "image.workspace = true" not in rc_txt:
+        rc_txt = rc_txt.replace("idevice.workspace = true\n", "idevice.workspace = true\nimage.workspace = true\n", 1)
+        rustunes_cargo.write_text(rc_txt, encoding="utf-8")
+
     # Copy our FFI crate inside crates/rustunes-ios-ffi
     dest = BUILD_DIR / "crates" / "rustunes-ios-ffi"
     if dest.exists():
@@ -190,12 +196,85 @@ def patch_custody_rs() -> None:
         custody_path.write_text(txt, encoding="utf-8")
 
 
+def patch_current_and_flac_rs() -> None:
+    current_path = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "state" / "current.rs"
+    ctxt = current_path.read_text(encoding="utf-8")
+    old_rename = """        let result = unsafe {
+            libc::renameat2(
+                self.directory.as_raw_fd(),
+                from.as_ptr(),
+                self.parent.as_raw_fd(),
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };"""
+    new_rename = """        #[cfg(target_vendor = "apple")]
+        let result = unsafe {
+            if libc::faccessat(
+                self.parent.as_raw_fd(),
+                to.as_ptr(),
+                libc::F_OK,
+                libc::AT_SYMLINK_NOFOLLOW,
+            ) == 0
+            {
+                *libc::__error() = libc::EEXIST;
+                -1
+            } else {
+                libc::renameat(
+                    self.directory.as_raw_fd(),
+                    from.as_ptr(),
+                    self.parent.as_raw_fd(),
+                    to.as_ptr(),
+                )
+            }
+        };
+        #[cfg(not(target_vendor = "apple"))]
+        let result = unsafe {
+            libc::renameat2(
+                self.directory.as_raw_fd(),
+                from.as_ptr(),
+                self.parent.as_raw_fd(),
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };"""
+    assert old_rename in ctxt, "Could not locate renameat2 in current.rs"
+    ctxt = ctxt.replace(old_rename, new_rename, 1)
+
+    old_fd = '    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))'
+    new_fd = """    #[cfg(target_vendor = "apple")]
+    {
+        PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()))
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    }"""
+    if old_fd in ctxt:
+        ctxt = ctxt.replace(old_fd, new_fd, 1)
+    current_path.write_text(ctxt, encoding="utf-8")
+
+    flac_path = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "execution" / "flac_to_alac.rs"
+    ftxt = flac_path.read_text(encoding="utf-8")
+    old_prctl = """            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(io::Error::last_os_error());
+            }"""
+    new_prctl = """            #[cfg(target_os = "linux")]
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(io::Error::last_os_error());
+            }"""
+    if old_prctl in ftxt:
+        ftxt = ftxt.replace(old_prctl, new_prctl, 1)
+        flac_path.write_text(ftxt, encoding="utf-8")
+
+
 def main() -> None:
     clone_rustunes()
     patch_workspace_cargo()
     patch_device_rs()
     patch_artwork_rs()
     patch_custody_rs()
+    patch_current_and_flac_rs()
     print("Prepared rustunes-ios-ffi workspace at", BUILD_DIR)
 
 
