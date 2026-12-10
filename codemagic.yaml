@@ -1,0 +1,66 @@
+workflows:
+  localtunes-ios-ipa:
+    name: Build LocalTunes IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install Rust target and XcodeGen
+        script: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodebuild -version
+          rustc --version
+          xcodegen --version
+      - name: Build Standalone On-Device Sync Engine (librustunes_bridge.a)
+        script: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          python3 scripts/prepare_rustunes_ios.py
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export IPHONEOS_DEPLOYMENT_TARGET=16.0
+          export CC_aarch64_apple_ios="$(xcrun --sdk iphoneos --find clang)"
+          export AR_aarch64_apple_ios="$(xcrun --sdk iphoneos --find ar)"
+          cd build/rustunes-src
+          cargo build --release --target aarch64-apple-ios -p rustunes-ios-ffi
+          mkdir -p ../../ios/RustunesBridge/lib
+          cp target/aarch64-apple-ios/release/librustunes_bridge.a ../../ios/RustunesBridge/lib/librustunes_bridge.a
+          ls -lh ../../ios/RustunesBridge/lib/librustunes_bridge.a
+      - name: Generate Xcode Project & Build Unsigned LocalTunes.app
+        script: |
+          set -euo pipefail
+          cd ios
+          xcodegen generate
+          cd ..
+          xcodebuild -project ios/LocalTunes.xcodeproj \
+                     -scheme LocalTunes \
+                     -configuration Release \
+                     -sdk iphoneos \
+                     -derivedDataPath ios/build \
+                     CODE_SIGN_IDENTITY="" \
+                     CODE_SIGNING_REQUIRED=NO \
+                     CODE_SIGNING_ALLOWED=NO \
+                     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO \
+                     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS=NO
+      - name: Package LocalTunes.ipa
+        script: |
+          set -euo pipefail
+          APP_PATH="ios/build/Build/Products/Release-iphoneos/LocalTunes.app"
+          ls -la "$APP_PATH"
+          ls -la "$APP_PATH/PlugIns"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry "LocalTunes.ipa" Payload
+          rm -rf Payload
+          ls -lh LocalTunes.ipa
+    artifacts:
+      - LocalTunes.ipa
