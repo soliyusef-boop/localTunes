@@ -186,7 +186,7 @@ async fn run_sync_push(
     let skipped_reasons: Vec<Value> = result
         .skipped
         .iter()
-        .map(|s| json!({ "source": s.source, "reason": s.reason }))
+        .map(|s| json!({ "path": s.path, "reason": s.reason }))
         .collect();
 
     Ok(json!({
