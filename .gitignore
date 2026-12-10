@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.DS_Store
+ios/build/
+ios/*.xcodeproj/
+server/__pycache__/
+dist/*-signed.ipa
+*.tmp
+.env

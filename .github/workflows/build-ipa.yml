@@ -1,0 +1,61 @@
+name: Build LocalTunes IPA
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ipa.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Xcode
+        run: |
+          sudo xcodebuild -runFirstLaunch || true
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: |
+          cd ios
+          xcodegen generate
+
+      - name: Build Unsigned LocalTunes.app (with Share Extension & LAME)
+        run: |
+          xcodebuild -project ios/LocalTunes.xcodeproj \
+                     -scheme LocalTunes \
+                     -configuration Release \
+                     -sdk iphoneos \
+                     -derivedDataPath ios/build \
+                     CODE_SIGN_IDENTITY="" \
+                     CODE_SIGNING_REQUIRED=NO \
+                     CODE_SIGNING_ALLOWED=NO \
+                     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO \
+                     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS=NO
+
+      - name: Package LocalTunes.ipa
+        run: |
+          APP_PATH="ios/build/Build/Products/Release-iphoneos/LocalTunes.app"
+          ls -la "$APP_PATH"
+          ls -la "$APP_PATH/PlugIns"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry "LocalTunes.ipa" Payload
+          rm -rf Payload
+          ls -lh LocalTunes.ipa
+
+      - name: Upload LocalTunes.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalTunes-ipa
+          path: LocalTunes.ipa
+          retention-days: 30
