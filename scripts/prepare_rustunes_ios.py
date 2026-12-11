@@ -268,6 +268,35 @@ def patch_current_and_flac_rs() -> None:
         flac_path.write_text(ftxt, encoding="utf-8")
 
 
+def patch_hard_links() -> None:
+    audio_cap = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "verification" / "audio_capture.rs"
+    atxt = audio_cap.read_text(encoding="utf-8")
+    old_ac = """    fs::hard_link(&pending, trace.join("complete-index.json"))?;
+    fs::remove_file(pending)?;"""
+    new_ac = """    let complete_index = trace.join("complete-index.json");
+    if fs::hard_link(&pending, &complete_index).is_ok() {
+        fs::remove_file(pending)?;
+    } else {
+        fs::rename(&pending, &complete_index)?;
+    }"""
+    assert old_ac in atxt, "Could not locate hard_link in audio_capture.rs"
+    audio_cap.write_text(atxt.replace(old_ac, new_ac, 1), encoding="utf-8")
+
+    pull_path = BUILD_DIR / "crates" / "rustunes" / "src" / "engine" / "execution" / "pull.rs"
+    ptxt = pull_path.read_text(encoding="utf-8")
+    old_pull = """        fs::hard_link(&staged, &destination)
+            .with_context(|| format!("placing {}", destination.display()))?;
+        fs::remove_file(&staged)?;"""
+    new_pull = """        if fs::hard_link(&staged, &destination).is_ok() {
+            fs::remove_file(&staged)?;
+        } else {
+            fs::rename(&staged, &destination)
+                .with_context(|| format!("placing {}", destination.display()))?;
+        }"""
+    assert old_pull in ptxt, "Could not locate hard_link in pull.rs"
+    pull_path.write_text(ptxt.replace(old_pull, new_pull, 1), encoding="utf-8")
+
+
 def main() -> None:
     clone_rustunes()
     patch_workspace_cargo()
@@ -275,6 +304,7 @@ def main() -> None:
     patch_artwork_rs()
     patch_custody_rs()
     patch_current_and_flac_rs()
+    patch_hard_links()
     print("Prepared rustunes-ios-ffi workspace at", BUILD_DIR)
 
 
