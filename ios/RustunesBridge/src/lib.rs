@@ -127,7 +127,7 @@ async fn run_sync_push(
         .unwrap_or("unknown");
 
     let mut initialized_now = false;
-    if readiness_state == "never_synced" || readiness_state == "init_unfinished" {
+    if readiness_state != "synced" {
         engine
             .init(
                 InitRequest {
@@ -141,7 +141,7 @@ async fn run_sync_push(
             .await
             .context("initializing iPhone Music library identity")?;
         initialized_now = true;
-    } else if readiness_state == "synced" {
+    } else {
         let initialized_by_us = report
             .get("readiness")
             .and_then(|r| r.get("initialised_by_rustunes"))
@@ -162,8 +162,8 @@ async fn run_sync_push(
     }
 
     let selection = SelectionOptions::default();
-    let result = engine
-        .sync(SyncRequest {
+    let sync_once = || {
+        engine.sync(SyncRequest {
             source: source_dir,
             state: state_dir,
             snapshot: None,
@@ -180,8 +180,33 @@ async fn run_sync_push(
             removals: &[],
             leftover_files: None,
         })
-        .await
-        .context("syncing tracks over com.apple.atc")?;
+    };
+
+    let result = match sync_once().await {
+        Ok(res) => res,
+        Err(err) if !initialized_now && {
+            let msg = format!("{err:#}").to_lowercase();
+            msg.contains("db_info") || msg.contains("rustunes init")
+        } => {
+            engine
+                .init(
+                    InitRequest {
+                        state: state_dir,
+                        host_name: "localTunes-iOS",
+                        dry_run: false,
+                        seconds: 90,
+                    },
+                    &mut |_| Ok(true),
+                )
+                .await
+                .context("initializing iPhone Music library identity after db_info check")?;
+            initialized_now = true;
+            sync_once()
+                .await
+                .context("syncing tracks over com.apple.atc")?
+        }
+        Err(err) => return Err(err).context("syncing tracks over com.apple.atc"),
+    };
 
     let skipped_reasons: Vec<Value> = result
         .skipped
